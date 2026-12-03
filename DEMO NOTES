@@ -1,0 +1,53 @@
+2. Fill in .env
+
+DATABASE_URL: your Neon pooled connection string (the host contains -pooler).
+DIRECT_URL: your Neon direct connection string.
+AUTH_SECRET: generate one with openssl rand -base64 32.
+APP_URL: http://localhost:3000.
+Resend, Twilio and Inngest keys are optional locally. Without them, emails and SMS are printed in the server console, so you can test everything.
+
+
+
+
+3. Create the database and demo data
+
+bash
+npx prisma migrate dev --name init
+npm run db:seed
+
+I couldn't generate the migration files here, so the first command creates them. Commit the prisma/migrations/ folder it produces.
+
+
+4. Run it (two terminals)
+
+bash
+npm run dev       # the app at http://localhost:3000
+npm run inngest   # background jobs, dashboard at http://localhost:8288
+
+5. Log in and try it
+
+Dashboard login: admin@demo.pt / ChangeMe123! (from the seed).
+Customer registration page, the one the QR code points to: http://localhost:3000/r/demo-main.
+The README has a 10-step test checklist. The short version:
+Register on the page and see the coupon card.
+Register again with the same details; no duplicate account is created.
+Redeem the coupon at the Front desk page; the visit is recorded and points are added.
+Try redeeming the same coupon again; it is rejected.
+What's in it
+Customers: QR registration, with separate email and SMS consent and duplicate prevention.
+Coupons: the 50% welcome coupon with a 10-day expiry, atomic one-time redemption, validate and redeem API endpoints, and a mobile coupon card page.
+Loyalty and referrals: an append-only points ledger with configurable reward tiers, and referral rewards that are only issued after the friend's qualifying purchase.
+Automations: feedback request after a visit, 7-day reminder (only if the coupon is unused), and birthday messages that reschedule every year in the restaurant's timezone, with retries.
+Campaigns: a manager creates a campaign with an audience (all customers, inactive 30/60/90 days, high-value, birthday month, loyalty level, new customers, referrers). They preview it, send a test, then schedule it or send it now. Only customers who opted in to the chosen channel are ever sent anything. Clicks and revenue are tracked.
+Dashboard: KPI cards, charts, date filters, CSV export, CRM with notes and tags, QR management, team roles and settings.
+GDPR: unsubscribe page, customer data export, erasure, retention job and audit log.
+POS: x-api-key endpoints for validating and redeeming coupons and recording visits.
+Limitations
+Delivery status: "delivered" currently means the provider accepted the message. Resend and Twilio delivery-status webhooks aren't built.
+Rate limiter: it is in-memory, so swap it for Redis if you run more than one instance.
+Points expiry: it is approximate, not strict first-in-first-out.
+Accounts: there is no password reset or restaurant switcher yet.
+UI components: they are shadcn-style hand-written components, not the shadcn CLI.
+Analytics: it lives on the Overview page; there is no separate analytics page.
+Deployment: the README covers Vercel, Neon and Inngest Cloud.
+Privacy policy: replace the default privacy text with one reviewed by counsel.

@@ -1,0 +1,528 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  STAFF
+}
+enum Channel {
+  EMAIL
+  SMS
+}
+enum CampaignChannel {
+  EMAIL
+  SMS
+  BOTH
+}
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  COMPLETED
+  CANCELLED
+}
+enum DeliveryStatus {
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+}
+enum CouponType {
+  PERCENT
+  FIXED
+  FREE_APPETIZER
+  FREE_DESSERT
+  BOGO
+}
+enum CouponSource {
+  WELCOME
+  BIRTHDAY
+  REFERRAL
+  LOYALTY
+  CAMPAIGN
+  MANUAL
+}
+enum CouponStatus {
+  ACTIVE
+  REDEEMED
+  VOID
+}
+enum VisitSource {
+  POS
+  STAFF
+  MANUAL
+  API
+}
+enum LoyaltyTxType {
+  EARN
+  BONUS
+  REDEEM
+  EXPIRE
+  ADJUST
+}
+enum RewardType {
+  FREE_APPETIZER
+  FREE_DESSERT
+  PERCENT
+  VIP
+}
+enum ReferralStatus {
+  PENDING
+  REWARDED
+  REJECTED
+}
+enum AutomationType {
+  FEEDBACK_REQUEST
+  COUPON_REMINDER
+  BIRTHDAY_ADVANCE
+  BIRTHDAY_DAY
+}
+enum AutomationStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  SKIPPED
+  FAILED
+}
+enum QRType {
+  RESTAURANT
+  LOCATION
+  TABLE
+  CAMPAIGN
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  memberships  StaffMember[]
+}
+
+model Organization {
+  id          String       @id @default(cuid())
+  name        String
+  createdAt   DateTime     @default(now())
+  restaurants Restaurant[]
+}
+
+model Restaurant {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String   @unique
+  logoUrl        String?
+  brandColor     String   @default("#e11d48")
+  timezone       String   @default("Europe/Lisbon")
+  currency       String   @default("EUR")
+  contactEmail   String?
+  googleReviewUrl String?
+  orderingUrl    String?
+  privacyPolicyUrl String?
+  privacyPolicyText String?
+  menuCategories String[] @default(["Appetizers", "Mains", "Desserts", "Drinks"])
+  apiKey         String   @unique @default(cuid())
+
+  // Welcome coupon
+  welcomePercent      Int      @default(50)
+  welcomeValidityDays Int      @default(10)
+  welcomeMinSpend     Decimal  @default(0) @db.Decimal(10, 2)
+  welcomeCategories   String[] @default(["Appetizers"])
+  // Automations
+  reminderDelayDays   Int      @default(7)
+  feedbackDelayHours  Int      @default(2)
+  birthdayAdvanceDays Int      @default(7)
+  birthdayValidityDays Int     @default(7)
+  // Loyalty
+  pointsPerEuro       Decimal  @default(1) @db.Decimal(6, 2)
+  pointsExpiryMonths  Int?
+  firstVisitBonusPoints Int    @default(0)
+  maxRewardRedemptionsPerDay Int @default(3)
+  // Referral
+  referralReferrerPercent Int  @default(20)
+  referralReferredPercent Int  @default(20)
+  referralMinSpend    Decimal  @default(15) @db.Decimal(10, 2)
+  referralBonusPoints Int      @default(50)
+  referralCouponValidityDays Int @default(30)
+  // GDPR
+  retentionMonths     Int      @default(36)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  locations   RestaurantLocation[]
+  staff       StaffMember[]
+  customers   Customer[]
+  qrCodes     QRCode[]
+  campaigns   Campaign[]
+  coupons     Coupon[]
+  visits      Visit[]
+  rewards     LoyaltyReward[]
+  templates   MessageTemplate[]
+  automations ScheduledAutomation[]
+  auditLogs   AuditLog[]
+}
+
+model RestaurantLocation {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  address      String?
+  createdAt    DateTime   @default(now())
+  qrCodes      QRCode[]
+  visits       Visit[]
+  @@index([restaurantId])
+}
+
+model StaffMember {
+  id           String     @id @default(cuid())
+  userId       String
+  restaurantId String
+  role         Role       @default(STAFF)
+  createdAt    DateTime   @default(now())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  @@unique([userId, restaurantId])
+  @@index([restaurantId])
+}
+
+model Customer {
+  id               String     @id @default(cuid())
+  restaurantId     String
+  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  fullName         String
+  email            String
+  phone            String?
+  dob              DateTime?  @db.Date
+  referralCode     String     @unique
+  referredById     String?
+  referredBy       Customer?  @relation("Referrals", fields: [referredById], references: [id])
+  referredCustomers Customer[] @relation("Referrals")
+  acquisitionSource String    @default("qr")
+  qrCodeId         String?
+  qrCode           QRCode?    @relation(fields: [qrCodeId], references: [id])
+  campaignId       String?
+  tags             String[]   @default([])
+  notes            String?
+  emailConsent     Boolean    @default(false)
+  smsConsent       Boolean    @default(false)
+  profileToken     String     @unique
+  unsubscribeToken String     @unique
+  visitCount       Int        @default(0)
+  totalSpent       Decimal    @default(0) @db.Decimal(12, 2)
+  lastVisitAt      DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  consents      CustomerConsent[]
+  coupons       Coupon[]
+  visits        Visit[]
+  feedback      Feedback[]
+  loyaltyAccount LoyaltyAccount?
+  loyaltyTransactions LoyaltyTransaction[]
+  referralsMade Referral[] @relation("Referrer")
+  referralReceived Referral? @relation("Referred")
+  deliveries    CampaignDelivery[]
+  audiences     CampaignAudience[]
+  automations   ScheduledAutomation[]
+
+  @@unique([restaurantId, email])
+  @@unique([restaurantId, phone])
+  @@index([restaurantId, createdAt])
+  @@index([restaurantId, lastVisitAt])
+}
+
+model CustomerConsent {
+  id            String   @id @default(cuid())
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  channel       Channel
+  granted       Boolean
+  source        String
+  policyVersion String   @default("1.0")
+  ipAddress     String?
+  createdAt     DateTime @default(now())
+  @@index([customerId, createdAt])
+}
+
+model QRCode {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  locationId   String?
+  location     RestaurantLocation? @relation(fields: [locationId], references: [id])
+  campaignId   String?
+  campaign     Campaign?  @relation(fields: [campaignId], references: [id])
+  type         QRType     @default(RESTAURANT)
+  label        String
+  code         String     @unique
+  scans        Int        @default(0)
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  customers    Customer[]
+  @@index([restaurantId])
+}
+
+model MessageTemplate {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  key          String
+  channel      Channel
+  subject      String?
+  body         String
+  updatedAt    DateTime   @updatedAt
+  @@unique([restaurantId, key, channel])
+}
+
+model Campaign {
+  id           String         @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  channel      CampaignChannel
+  subject      String?
+  body         String
+  segment      Json
+  couponPercent Int?
+  couponValidityDays Int      @default(7)
+  status       CampaignStatus @default(DRAFT)
+  scheduledAt  DateTime?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  audience     CampaignAudience[]
+  deliveries   CampaignDelivery[]
+  coupons      Coupon[]
+  qrCodes      QRCode[]
+  @@index([restaurantId, status])
+  @@index([status, scheduledAt])
+}
+
+model CampaignAudience {
+  id         String   @id @default(cuid())
+  campaignId String
+  customerId String
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  @@unique([campaignId, customerId])
+}
+
+model CampaignDelivery {
+  id            String         @id @default(cuid())
+  campaignId    String
+  customerId    String
+  channel       Channel
+  status        DeliveryStatus @default(QUEUED)
+  providerId    String?
+  error         String?
+  trackingToken String         @unique
+  sentAt        DateTime?
+  clickedAt     DateTime?
+  createdAt     DateTime       @default(now())
+  campaign      Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  @@unique([campaignId, customerId, channel])
+  @@index([campaignId, status])
+}
+
+model Coupon {
+  id              String       @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customerId      String
+  customer        Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  campaignId      String?
+  campaign        Campaign?    @relation(fields: [campaignId], references: [id])
+  code            String       @unique
+  type            CouponType
+  source          CouponSource
+  title           String
+  discountValue   Decimal      @default(0) @db.Decimal(10, 2)
+  eligibleCategories String[]  @default([])
+  minSpend        Decimal      @default(0) @db.Decimal(10, 2)
+  startsAt        DateTime
+  expiresAt       DateTime
+  maxRedemptions  Int          @default(1)
+  redemptionCount Int          @default(0)
+  status          CouponStatus @default(ACTIVE)
+  birthdayYear    Int?
+  reminderSentAt  DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  redemptions     CouponRedemption[]
+  @@unique([customerId, source, birthdayYear])
+  @@index([restaurantId, status])
+  @@index([customerId])
+}
+
+model CouponRedemption {
+  id           String   @id @default(cuid())
+  couponId     String
+  restaurantId String
+  coupon       Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  staffId      String?
+  locationId   String?
+  amount       Decimal  @default(0) @db.Decimal(10, 2)
+  redeemedAt   DateTime @default(now())
+  @@index([restaurantId, redeemedAt])
+  @@index([couponId])
+}
+
+model Visit {
+  id           String      @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  locationId   String?
+  location     RestaurantLocation? @relation(fields: [locationId], references: [id])
+  amount       Decimal     @default(0) @db.Decimal(10, 2)
+  source       VisitSource @default(MANUAL)
+  externalRef  String?
+  staffId      String?
+  visitedAt    DateTime    @default(now())
+  createdAt    DateTime    @default(now())
+  feedback     Feedback[]
+  @@unique([restaurantId, externalRef])
+  @@index([restaurantId, visitedAt])
+  @@index([customerId, visitedAt])
+}
+
+model Feedback {
+  id           String    @id @default(cuid())
+  restaurantId String
+  customerId   String
+  visitId      String?
+  token        String    @unique
+  rating       Int?
+  comment      String?
+  submittedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  visit        Visit?    @relation(fields: [visitId], references: [id])
+  @@index([restaurantId, submittedAt])
+}
+
+model LoyaltyAccount {
+  id           String   @id @default(cuid())
+  restaurantId String
+  customerId   String   @unique
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  balance      Int      @default(0)
+  lifetime     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  transactions LoyaltyTransaction[]
+  @@index([restaurantId])
+}
+
+model LoyaltyTransaction {
+  id             String        @id @default(cuid())
+  restaurantId   String
+  customerId     String
+  accountId      String
+  type           LoyaltyTxType
+  points         Int
+  balanceAfter   Int
+  note           String?
+  visitId        String?
+  rewardId       String?
+  idempotencyKey String        @unique
+  expiresAt      DateTime?
+  expired        Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  account        LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  customer       Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  @@index([customerId, createdAt])
+  @@index([restaurantId, createdAt])
+  @@index([expiresAt, expired])
+}
+
+model LoyaltyReward {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  type         RewardType
+  pointsCost   Int
+  value        Decimal    @default(0) @db.Decimal(10, 2)
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  @@index([restaurantId])
+}
+
+model Referral {
+  id                String         @id @default(cuid())
+  restaurantId      String
+  referrerId        String
+  referredId        String         @unique
+  status            ReferralStatus @default(PENDING)
+  qualifyingVisitId String?
+  rewardedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  referrer          Customer       @relation("Referrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  referred          Customer       @relation("Referred", fields: [referredId], references: [id], onDelete: Cascade)
+  @@index([restaurantId, status])
+  @@index([referrerId])
+}
+
+model ScheduledAutomation {
+  id             String           @id @default(cuid())
+  restaurantId   String
+  customerId     String
+  type           AutomationType
+  runAt          DateTime
+  status         AutomationStatus @default(PENDING)
+  attempts       Int              @default(0)
+  idempotencyKey String           @unique
+  payload        Json?
+  lastError      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  restaurant     Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customer       Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  executions     AutomationExecution[]
+  @@index([status, runAt])
+  @@index([restaurantId, type, status])
+}
+
+model AutomationExecution {
+  id           String   @id @default(cuid())
+  automationId String
+  attempt      Int
+  outcome      String
+  error        String?
+  startedAt    DateTime @default(now())
+  finishedAt   DateTime?
+  automation   ScheduledAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  @@index([automationId])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  restaurantId String?
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  actorId      String?
+  action       String
+  entity       String?
+  entityId     String?
+  meta         Json?
+  createdAt    DateTime @default(now())
+  @@index([restaurantId, createdAt])
+}
